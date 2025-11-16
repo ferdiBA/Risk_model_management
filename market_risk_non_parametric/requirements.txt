@@ -1,6 +1,6 @@
 datetime
 pandas
 yfinance
-math
 numpy
+openpyxl
 

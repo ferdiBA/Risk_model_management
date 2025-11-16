@@ -1,4 +1,5 @@
 from datetime import datetime, timedelta
+import pandas as pd
 from util import get_market_data
 from util import calculate_returns
 from util import calculate_var
@@ -52,6 +53,35 @@ es_total = calculate_es(loss_total, alpha_es)
 es_eq = calculate_es(loss_eq, alpha_es)
 es_fx = calculate_es(loss_fx, alpha_es)
 
+# Create results DataFrame
+results_data = {
+    'Metric': [
+        'Portfolio Value (EUR)',
+        f'{alpha_var*100}% VaR TOTAL (EUR)',
+        f'{alpha_var*100}% VaR EQUITY (EUR)',
+        f'{alpha_var*100}% VaR FX (EUR)',
+        f'{alpha_es*100}% ES TOTAL (EUR)',
+        f'{alpha_es*100}% ES EQUITY (EUR)',
+        f'{alpha_es*100}% ES FX (EUR)'
+    ],
+    'Value': [
+        V0_eur,
+        var_total,
+        var_eq,
+        var_fx,
+        es_total,
+        es_eq,
+        es_fx
+    ]
+}
+
+results_df = pd.DataFrame(results_data)
+
+# Export to Excel
+results_df.to_excel('result.xlsx', index=False, sheet_name='Risk Metrics')
+
+print("Results saved to 'result.xlsx'")
+print("\nSummary:")
 print("Portfolio value (EUR):", V0_eur)
 print()
 print(f"{alpha_var*100}% VaR TOTAL  (EUR):", var_total)
