@@ -1,24 +1,54 @@
-import yfinance as yf
 import pandas as pd
+import yfinance as yf
+import math
+from datetime import datetime, timedelta
+import numpy as np
 
-def load_market_values(tickers, period):
-    all_price_series = []
-    for i in tickers:
-        dat = yf.Ticker(i)
-        price = dat.history(period=period)['Close'] # fetch closing price
-        price = pd.Series(price).rename(i)
-        all_price_series.append(price)
+def get_market_data(tickers, fx_ticker, as_of, n_obs):
+
+    buffer_years = math.ceil(n_obs / 365) + 1
+
+    end = pd.to_datetime(as_of) + timedelta(days=1)
+    start = pd.to_datetime(as_of) - pd.DateOffset(years = buffer_years)
+
+    equity = yf.download(tickers, start=start, end=end)["Close"]
+    exchange = yf.download(fx_ticker, start=start, end=end)["Close"]
+
+
+    if equity.empty:
+        raise ValueError("No prices downloaded.")
+    elif exchange.empty:
+        raise ValueError("No exchange rate downloaded.")
+
+    return equity, exchange
+
+def calculate_returns(equity_prices, fx_prices, n_obs):
+
+    prices_all = equity_prices.join(fx_prices, how = "inner")
+    returns_all = prices_all.pct_change().dropna().tail(n_obs)
     
-    df = pd.concat(all_price_series, axis=1)
-    return df
+    fx_name = fx_prices.columns[0]
+    equity_cols = equity_prices.columns
 
-def calculate_returns(values):
-    returns = []
-    values = values.sort_index().reset_index(drop=True)
-    for i in range(0, len(values) - 1):  # Stop one element before the end
-        returns.append((values.loc[i] - values.loc[i+1]) / values.loc[i+1] * 100)
-    return returns
+    R_eq = returns_all[equity_cols]
+    R_fx = returns_all[fx_name]
 
-def calculate_scenarios(returns, values_as_of_date):
-    return returns * values_as_of_date
+    R_total = (1 + R_eq).mul(1 + R_fx, axis=0) - 1
+
+    return R_eq, R_fx, R_total
+
+def calculate_var(loss, alpha):
+    var = np.quantile(loss, alpha)
     
+    return var
+
+def calculate_es(loss, alpha):
+    loss = np.asarray(loss)
+    loss_sorted = np.sort(loss)
+
+    n = len(loss_sorted)
+    idx = int(np.ceil(alpha * n))
+    
+    tail = loss_sorted[idx:]
+
+    return tail.mean()

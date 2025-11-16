@@ -1,42 +1,63 @@
-import pandas as pd
-import matplotlib.pyplot as plt
-from util import load_market_values
+from datetime import datetime, timedelta
+from util import get_market_data
 from util import calculate_returns
-from util import calculate_scenarios
+from util import calculate_var
+from util import calculate_es
 
-import datetime
-from zoneinfo import ZoneInfo
+tickers = ["NVDA", "MSFT", "AAPL", "AMZN", "META"]
+shares = [10000, 15000, 8000, 5000, 9000]
+fx_ticker = "EURUSD=X"
+as_of_date = "2025-09-30"
+n_obs = 500
+alpha_var = 0.99
+alpha_es = 0.975
 
-tickers = ['MSFT', 'NVDA', 'AAPL', 'AMZN', 'META']
-quantities = [10000, 15000, 8000, 5000, 9000]
-period = '2y'
-var_percentage = 99
-es_percentage = 97.5
-# Using US Eastern Time (most common for US markets)
-date = datetime.datetime(year=2025, month=11, day=13, tzinfo=ZoneInfo("America/New_York"))
+equity_prices, fx_prices = get_market_data(tickers, fx_ticker, as_of_date, n_obs)
 
-df = load_market_values(tickers, period)
-print(df.head(5))
-print(df.info())
-values_as_of_date = df.loc[date]
-print(values_as_of_date)
-portfolio_market_value = sum(quantities * values_as_of_date)
-print(f'The market value of the portfolio as of {date}: {portfolio_market_value}')
+R_eq, R_fx, R_total = calculate_returns(equity_prices, fx_prices, n_obs)
 
-df_returns = df.apply(calculate_returns, axis=0)
+current_prices_usd = equity_prices.iloc[-1]  
+fx0 = fx_prices.iloc[-1, 0]          
 
-scenarios = calculate_scenarios(df_returns, pd.Series(values_as_of_date))
-print(scenarios)
-scenarios['MSFT'].sort_values().hist().plot()
-plt.show()
-plt.close()
+V0_usd = (current_prices_usd * shares).sum()
+V0_eur = V0_usd / fx0                         
 
-# Calculate VAR at 99%
-number_obs = scenarios.shape[0]
-select_obs = int(round(number_obs * (100 - var_percentage) / 100, 0))
-all_99_percentile_obs = []
-print(f'Select {select_obs} worst observation.\n')
-for i in scenarios.columns:
-    all_99_percentile_obs.append(scenarios[i].sort_values().reset_index(drop=True)[select_obs])
+scen_eq_usd = current_prices_usd * (1 + R_eq) 
+scen_fx = fx0 * (1 + R_fx)                     
 
-print(f'VaR at {var_percentage}: {round(pd.Series(all_99_percentile_obs).sum(), 2)}')
+#Total
+V_usd_total = (scen_eq_usd * shares).sum(axis=1)
+V_eur_total = V_usd_total / scen_fx             
+pnl_total = V_eur_total - V0_eur
+loss_total = -pnl_total
+
+#EQUITY
+V_usd_eq = (scen_eq_usd * shares).sum(axis=1)
+V_eur_eq = V_usd_eq / fx0 
+pnl_eq = V_eur_eq - V0_eur
+loss_eq = -pnl_eq
+
+#FX
+V_eur_fx = V0_usd / scen_fx
+pnl_fx = V_eur_fx - V0_eur
+loss_fx = -pnl_fx
+
+#VaR
+var_total = calculate_var(loss_total, alpha_var)
+var_eq = calculate_var(loss_eq, alpha_var)
+var_fx = calculate_var(loss_fx, alpha_var)
+
+#ES
+es_total = calculate_es(loss_total, alpha_es)
+es_eq = calculate_es(loss_eq, alpha_es)
+es_fx = calculate_es(loss_fx, alpha_es)
+
+print("Portfolio value (EUR):", V0_eur)
+print()
+print(f"{alpha_var*100}% VaR TOTAL  (EUR):", var_total)
+print(f"{alpha_var*100}% VaR EQUITY (EUR):", var_eq)
+print(f"{alpha_var*100}% VaR FX     (EUR):", var_fx)
+print()
+print(f"{alpha_es*100}% ES TOTAL  (EUR):", es_total)
+print(f"{alpha_es*100}% ES EQUITY (EUR):", es_eq)
+print(f"{alpha_es*100}% ES FX     (EUR):", es_fx)
